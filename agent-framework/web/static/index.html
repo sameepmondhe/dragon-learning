@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReAct Agent</title>
+<style>
+  :root {
+    --bg: #f5f3ef; --panel: #fffdf9; --sunk: #f0ede7; --ink: #2b2a27; --soft: #5e5b55; --muted: #8d8980;
+    --line: #e4dfd6; --focus: #b8b2a6;
+    --user: #e9eef7; --agent: #ffffff;
+    --req: #7a5ea8;  --req-bg: #f4f0fa;
+    --resp: #3f6fb0; --resp-bg: #eef3fa;
+    --call: #a86b1f; --call-bg: #fbf4ea;
+    --ok: #3d8a5a;   --ok-bg: #edf6f0;
+    --err: #b5443b;  --err-bg: #fbeeec;
+    --hook: #1f7f86; --hook-bg: #eaf5f5;
+    --think: #6b6458;
+    --k: #7a5ea8; --s: #3d7a4f; --n: #a8601f; --b: #3f6fb0; --z: #9a958c;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    --bg: #1b1d21; --panel: #23262b; --sunk: #1f2125; --ink: #e8e6e1; --soft: #b9b5ad; --muted: #8b877f;
+    --line: #34373d; --focus: #55595f;
+    --user: #2a3342; --agent: #262a30;
+    --req: #b9a2e0;  --req-bg: #2b2734;
+    --resp: #8db3e6; --resp-bg: #232b36;
+    --call: #e0b071; --call-bg: #322b22;
+    --ok: #8ccaa0;   --ok-bg: #233029;
+    --err: #ec9a92;  --err-bg: #372626;
+    --hook: #7fcfd4; --hook-bg: #1f3133;
+    --think: #c2bcb0;
+    --k: #c4b0e8; --s: #9fd4ae; --n: #e8b27a; --b: #9cc0ee; --z: #7f7b74;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1b1d21; --panel: #23262b; --sunk: #1f2125; --ink: #e8e6e1; --soft: #b9b5ad; --muted: #8b877f;
+      --line: #34373d; --focus: #55595f;
+      --user: #2a3342; --agent: #262a30;
+      --req: #b9a2e0;  --req-bg: #2b2734;
+      --resp: #8db3e6; --resp-bg: #232b36;
+      --call: #e0b071; --call-bg: #322b22;
+      --ok: #8ccaa0;   --ok-bg: #233029;
+      --err: #ec9a92;  --err-bg: #372626;
+      --think: #c2bcb0;
+      --k: #c4b0e8; --s: #9fd4ae; --n: #e8b27a; --b: #9cc0ee; --z: #7f7b74;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 20px; background: var(--panel);
+           border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .tag { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--soft);
+           border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover { color: var(--ink); border-color: var(--focus); }
+  main { display: grid; grid-template-columns: minmax(320px, 5fr) 7fr; height: calc(100vh - 57px); }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } #chat { border-right: 0; } }
+  section { overflow: auto; }
+
+  /* chat */
+  #chat { border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px; gap: 14px; }
+  #messages { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+  .empty { color: var(--muted); padding: 8px 2px; }
+  .bubble { padding: 12px 14px; border-radius: 12px; max-width: 92%; word-break: break-word; }
+  .bubble.user { background: var(--user); align-self: flex-end; border-bottom-right-radius: 4px; }
+  .bubble.agent { background: var(--agent); align-self: flex-start; border: 1px solid var(--line);
+                  border-bottom-left-radius: 4px; }
+  .bubble.error { border-color: var(--err); background: var(--err-bg); }
+  .bubble .meta { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .thinking { color: var(--muted); font-style: italic; }
+  .fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+  .fields dt { color: var(--muted); font-size: 13px; padding-top: 1px; }
+  .fields dd { margin: 0; }
+  .fields dd.main { font-size: 15.5px; }
+  .fields ul { margin: 0; padding-left: 18px; }
+  .fields a { color: var(--resp); text-decoration: none; word-break: break-all; }
+  .fields a:hover { text-decoration: underline; }
+  .chip { display: inline-block; font: 12px/1.6 var(--mono); padding: 0 7px; border-radius: 10px;
+          background: var(--sunk); border: 1px solid var(--line); margin: 0 4px 4px 0; }
+  form { display: flex; gap: 8px; }
+  form input { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+               background: var(--panel); color: var(--ink); outline: none; }
+  form input:focus { border-color: var(--focus); }
+  form button { padding: 8px 16px; font-size: 14px; color: var(--ink); }
+
+  /* timeline */
+  #timeline { padding: 20px 24px 60px; }
+  #timeline > h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 14px; }
+  .turn { margin-bottom: 26px; }
+  .turn > .q { font-weight: 600; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .turn > .q .steps { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 6px; }
+  .step { position: relative; margin: 0 0 12px; padding-left: 30px; }
+  .step::before { content: attr(data-n); position: absolute; left: 0; top: 6px; width: 20px; height: 20px;
+                  border-radius: 50%; background: var(--sunk); border: 1px solid var(--line); color: var(--muted);
+                  font-size: 11px; text-align: center; line-height: 18px; }
+  .step::after { content: ""; position: absolute; left: 10px; top: 30px; bottom: -12px; border-left: 1px dashed var(--line); }
+  .step:last-child::after { display: none; }
+  .tools { margin-left: 18px; }
+
+  .card { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 6px; background: var(--panel); overflow: hidden; }
+  .card > summary { cursor: pointer; list-style: none; padding: 7px 12px; display: flex; gap: 10px; align-items: baseline; }
+  .card > summary::-webkit-details-marker { display: none; }
+  .card .chev { color: var(--muted); font-size: 11px; width: 10px; flex: none; }
+  .card[open] .chev { transform: rotate(90deg); }
+  .card .label { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .5px; flex: none; }
+  .card .line { color: var(--soft); font: 13px/1.5 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .card .body { padding: 6px 14px 12px 32px; border-top: 1px solid var(--line); }
+  .card .ms { margin-left: auto; color: var(--muted); font: 12px/1.5 var(--mono); flex: none; padding-left: 8px; }
+  .card.chat         { background: var(--resp-bg); } .chat .label         { color: var(--resp); }
+  .card.tool         { background: var(--ok-bg); }   .tool .label         { color: var(--ok); }
+  .card.error        { background: var(--err-bg); }  .card.error .label   { color: var(--err); }
+  .card.budget       { background: var(--hook-bg); border-style: dashed; } .budget .label { color: var(--hook); }
+  .card.other        { background: var(--panel); }   .other .label        { color: var(--soft); }
+  .card .card        { margin-top: 8px; }
+  .reason { color: var(--think); font-style: italic; border-left: 3px solid var(--line); padding: 2px 0 2px 10px;
+            margin: 8px 0; white-space: pre-wrap; }
+  .sub { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 10px 0 2px; }
+
+  /* JSON */
+  .json { font: 13px/1.6 var(--mono); }
+  .json details { margin-left: 16px; border-left: 1px solid var(--line); padding-left: 8px; }
+  .json > details { margin-left: 0; border-left: 0; padding-left: 0; }
+  .json summary { cursor: pointer; list-style: none; }
+  .json summary::-webkit-details-marker { display: none; }
+  .json summary::before { content: "▸ "; color: var(--muted); }
+  .json details[open] > summary::before { content: "▾ "; }
+  .json .row { margin-left: 16px; white-space: pre-wrap; word-break: break-word; }
+  .k { color: var(--k); } .s { color: var(--s); } .n { color: var(--n); } .b { color: var(--b); } .z { color: var(--z); }
+  .c { color: var(--muted); }
+</style>
+<script>
+  try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<header>
+  <h1>ReAct Agent</h1><span class="tag">every LLM call and tool call, as spans</span>
+  <span class="spacer"></span>
+  <button id="expand" type="button">Expand all</button>
+  <button id="collapse" type="button">Collapse all</button>
+  <button id="theme" type="button">Theme</button>
+  <span id="sid" class="tag" title="this tab's session"></span>
+  <label class="tag"><input id="oneoff" type="checkbox"> one-off</label>
+  <button id="new" type="button">New session</button>
+  <button id="del" type="button">Delete session</button>
+</header>
+<main>
+  <section id="chat">
+    <div id="messages"><div class="empty">Ask a question. The right side shows each step: what the model was sent,
+      what it answered, the tools it ran, and how long each took.</div></div>
+    <form id="ask"><input id="q" autocomplete="off" placeholder="How tall is the Eiffel Tower? Multiply it by 3."><button>Send</button></form>
+  </section>
+  <section id="timeline"><h2>Timeline</h2><div id="turns"></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+let sentBefore = 0;                                       // messages already shown in earlier requests
+let oneOff = false;                                       // the question being drawn ran outside the session
+
+// ---------- the session: this tab's id, kept in sessionStorage (per tab; survives a reload) ----------
+let sessionId = sessionStorage.getItem("session_id");
+async function newSession(note) {
+  const r = await fetch("/api/sessions", { method: "POST" }); const s = await r.json();
+  sessionId = s.session_id; sessionStorage.setItem("session_id", sessionId); sentBefore = 0;
+  $("messages").innerHTML = ""; $("turns").innerHTML = "";
+  $("messages").append(el("div", "empty", note || "New session."));
+  showSession();
+}
+function showSession() { $("sid").textContent = `session ${sessionId.slice(0, 8)}`; }
+async function openSession() {
+  if (!sessionId) return newSession();
+  const r = await fetch(`/api/sessions/${sessionId}`);
+  if (r.status === 404) return newSession("The previous session is gone (the server restarted?). New session.");
+  const s = await r.json(); showSession();
+  if (s.items.length) $("messages").querySelector(".empty").textContent =
+    `Session ${sessionId.slice(0, 8)} continues: ${s.runs.length} earlier question${s.runs.length === 1 ? "" : "s"}, ` +
+    `${s.items.length} items kept on the server.`;
+}
+
+// ---------- JSON tree ----------
+function tree(value, key, depth, foldAt) {
+  const isObj = value !== null && typeof value === "object";
+  const keyPart = (parent) => {
+    if (key === undefined) return;
+    if (typeof key === "number") parent.append(el("span", "c", `${key}: `));
+    else { parent.append(el("span", "k", key)); parent.append(el("span", "c", ": ")); }
+  };
+  if (!isObj) { const row = el("div", "row"); keyPart(row); row.append(prim(value)); return row; }
+  const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value);
+  const d = el("details"); d.open = depth < foldAt;
+  const s = el("summary"); keyPart(s);
+  s.append(el("span", "c", Array.isArray(value) ? `[${entries.length}]` : `{${entries.length}}`));
+  const hint = preview(value); if (hint) s.append(el("span", "c", "  " + hint));
+  d.append(s);
+  for (const [k, v] of entries) d.append(tree(v, k, depth + 1, foldAt));
+  return d;
+}
+function preview(v) {
+  if (Array.isArray(v) && v.length && v.every((x) => x && x.function && x.function.name)) return v.map((x) => x.function.name).join(", ");
+  if (v && !Array.isArray(v) && v.role) return v.role + (v.tool_calls ? " · tool_calls" : "");
+  if (v && !Array.isArray(v) && v.name && v.arguments !== undefined) return v.name;
+  return "";
+}
+function prim(v) {
+  if (v === null) return el("span", "z", "null");
+  if (typeof v === "string") return el("span", "s", JSON.stringify(v));
+  if (typeof v === "number") return el("span", "n", String(v));
+  if (typeof v === "boolean") return el("span", "b", String(v));
+  return el("span", "", String(v));
+}
+const json = (data, foldAt = 3) => { const box = el("div", "json"); box.append(tree(data, undefined, 0, foldAt)); return box; };
+
+// ---------- one-line summaries ----------
+const args = (a) => a && typeof a === "object" ? Object.entries(a).map(([k, v]) => `${k}: ${short(v)}`).join(", ") : short(a);
+const short = (v, n = 60) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t === undefined ? "" : t.length > n ? t.slice(0, n) + "…" : t; };
+const num = (v) => typeof v === "number" ? v.toLocaleString() : "?";
+const ms = (s) => s.duration_ms === null ? "" : s.duration_ms < 1000 ? `${Math.round(s.duration_ms)} ms` : `${(s.duration_ms / 1000).toFixed(1)} s`;
+function summaryLine(s) {
+  const a = s.attributes;
+  if (s.status === "error" && s.operation !== "execute_tool") return s.status_message;
+  if (s.operation === "chat") {
+    const out = (a["gen_ai.output.messages"] || [])[0] || {};
+    const calls = (out.tool_calls || []).map((c) => `${c.name}(${args(c.arguments)})`).join("  ")
+                  || (a["lab.response.tool_calls"] || []).join(", ");
+    const tokens = a["gen_ai.usage.input_tokens"] !== undefined ? ` · ${num(a["gen_ai.usage.input_tokens"])}+${num(a["gen_ai.usage.output_tokens"])} tokens` : "";
+    return `${a["lab.request.items"]} items · ${a["lab.request.tool_choice"] || "no tools"} → ` +
+           (out.content ? `"${short(out.content)}"  ` : "") + calls + tokens;
+  }
+  if (s.operation === "execute_tool") {
+    const result = a["gen_ai.tool.call.result"];
+    return `${a["gen_ai.tool.name"]}(${args(a["gen_ai.tool.call.arguments"])}) → ` +
+           (result !== undefined ? short(result, 70) : `${a["lab.tool.status"]} · ${num(a["lab.tool.chars"])} chars`);
+  }
+  if (s.operation === "budget") {
+    if (!a["lab.budget.cut"]) return `${num(a["lab.budget.tokens"])} tokens ≤ ${num(a["lab.budget.limit"])} → sent as is`;
+    return `${num(a["lab.budget.tokens"])} > ${num(a["lab.budget.limit"])} → ${a["lab.budget.strategy"]}: ` +
+           `${a["lab.budget.items"]} → ${a["lab.budget.items_sent"]} items, ${num(a["lab.budget.tokens_sent"])} tokens sent` +
+           (a["lab.budget.note"] ? ` · ${a["lab.budget.note"]}` : "");
+  }
+  return s.name;
+}
+const KIND = (s) => s.operation === "execute_tool" ? (s.status === "error" ? "tool error" : "tool")
+                    : s.operation === "chat" ? (s.status === "error" ? "chat error" : "chat")
+                    : s.operation === "budget" ? "budget" : "other";
+const LABEL = (s) => s.operation === "execute_tool" ? (s.status === "error" ? "✗ tool" : "⚙ tool")
+                     : s.operation === "chat" ? "◆ llm" : s.operation === "budget" ? "⚑ budget" : s.operation;
+
+// ---------- cards: one per span; a span's children are drawn inside it ----------
+function card(s, kids, top) {
+  const a = s.attributes;
+  const d = el("details", `card ${KIND(s)}`);
+  d.open = s.operation === "chat" || s.status === "error";
+  const sum = el("summary");
+  sum.append(el("span", "chev", "▶")); sum.append(el("span", "label", LABEL(s)));
+  sum.append(el("span", "line", summaryLine(s))); sum.append(el("span", "ms", ms(s)));
+  d.append(sum);
+  const body = el("div", "body");
+  if (s.operation === "chat") {
+    if (a["lab.response.reasoning"]) body.append(el("div", "reason", a["lab.response.reasoning"]));
+    body.append(el("div", "sub", "the reply"));
+    body.append(json({ output: a["gen_ai.output.messages"], finish_reasons: a["gen_ai.response.finish_reasons"],
+                       usage: { input_tokens: a["gen_ai.usage.input_tokens"], output_tokens: a["gen_ai.usage.output_tokens"] } }, 3));
+    const msgs = a["gen_ai.input.messages"] || [];
+    const fresh = !top || oneOff || sentBefore > msgs.length ? 0 : sentBefore;   // summariser / one-off: show everything
+    body.append(el("div", "sub", `new since the last call (${msgs.length - fresh})`));
+    body.append(json(msgs.slice(fresh), 2));
+    body.append(el("div", "sub", "everything sent"));
+    body.append(json({ tool_choice: a["lab.request.tool_choice"], messages: msgs, tools: a["gen_ai.tool.definitions"] }, 1));
+    if (top && !oneOff) sentBefore = msgs.length;
+  } else if (s.operation === "execute_tool") {
+    body.append(json({ arguments: a["gen_ai.tool.call.arguments"], result: a["gen_ai.tool.call.result"],
+                       status: a["lab.tool.status"], chars: a["lab.tool.chars"] }, 2));
+  } else {
+    body.append(json(a, 2));
+  }
+  for (const child of kids(s.span_id)) body.append(card(child, kids, false));   // e.g. the summariser inside budget
+  body.append(el("div", "sub", "span"));
+  body.append(json({ name: s.name, span_id: s.span_id, parent_id: s.parent_id, trace_id: s.trace_id, start: s.start,
+                     duration_ms: s.duration_ms, status: s.status, status_message: s.status_message, attributes: a }, 0));
+  d.append(body);
+  return d;
+}
+function renderTurn(q, data) {
+  const spans = data.spans;
+  const kids = (id) => spans.filter((s) => s.parent_id === id);
+  const root = spans.find((s) => !s.parent_id);
+  const turn = el("div", "turn");
+  const head = el("p", "q", q);
+  head.append(el("span", "steps", `· ${data.steps} LLM call${data.steps === 1 ? "" : "s"}` + (root ? ` · ${ms(root)}` : "")));
+  turn.append(head);
+  let step = null, tools = null, n = 0, afterBudget = false;
+  for (const s of root ? kids(root.span_id) : spans) {
+    // a step: the budget check (if any), the LLM call, then the tools its reply asked for
+    if (s.operation === "budget" || (s.operation === "chat" && !afterBudget)) {
+      n += 1; step = el("div", "step"); step.dataset.n = n; tools = null; turn.append(step);
+    }
+    afterBudget = s.operation === "budget";
+    if (!step) { step = el("div", "step"); step.dataset.n = "·"; turn.append(step); }
+    if (s.operation === "execute_tool") {
+      if (!tools) { tools = el("div", "tools"); step.append(tools); }
+      tools.append(card(s, kids, true));
+    } else step.append(card(s, kids, true));
+  }
+  $("turns").append(turn);
+  turn.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+// ---------- chat ----------
+function answer(output) {
+  if (output === null || output === undefined) return el("div", "thinking", "No answer: the step limit was reached. See the timeline.");
+  if (typeof output !== "object") return el("div", "", String(output));
+  const dl = el("dl", "fields");
+  for (const [k, v] of Object.entries(output)) {
+    dl.append(el("dt", "", k.replace(/_/g, " ")));
+    const dd = el("dd", k === "answer" ? "main" : "");
+    if (Array.isArray(v)) {
+      if (!v.length) dd.append(el("span", "c", "—"));
+      else if (k === "sources") { const ul = el("ul"); v.forEach((x) => { const li = el("li"); const a = el("a", "", x); a.href = x; a.target = "_blank"; li.append(a); ul.append(li); }); dd.append(ul); }
+      else v.forEach((x) => dd.append(el("span", "chip", String(x))));
+    } else dd.textContent = typeof v === "object" ? JSON.stringify(v) : String(v);
+    dl.append(dd);
+  }
+  return dl;
+}
+function bubble(cls, content) {
+  const m = $("messages"); const first = m.querySelector(".empty"); if (first) first.remove();
+  const b = el("div", `bubble ${cls}`); if (typeof content === "string") b.textContent = content; else b.append(content);
+  m.append(b); m.scrollTop = m.scrollHeight; return b;
+}
+$("ask").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const q = $("q").value.trim(); if (!q) return;
+  $("q").value = ""; bubble("user", q);
+  const wait = bubble("agent thinking", "thinking…");
+  try {
+    await ready;                                          // the tab's session first: never send without its id
+    oneOff = $("oneoff").checked;
+    const body = oneOff ? { message: q } : { message: q, session_id: sessionId };
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await r.json(); wait.remove();
+    if (r.status === 404 && !oneOff) {                    // deleted, or the server restarted: say so, start afresh
+      ready = newSession("That session is gone (deleted, or the server restarted), so its history is lost. " +
+                         "New session: send the question again.");
+      return;
+    }
+    if (!r.ok) { bubble("agent error", data.error || "error"); return; }
+    const b = bubble("agent", answer(data.output));
+    b.append(el("div", "meta", `${data.steps} LLM call${data.steps === 1 ? "" : "s"}` + (oneOff ? " · one-off, not kept" : "")));
+    renderTurn(q, data);
+  } catch (err) { wait.remove(); bubble("agent error", String(err)); }
+});
+$("new").addEventListener("click", () => { ready = newSession(); });
+$("del").addEventListener("click", async () => {
+  if (!confirm("Delete this session and everything in it?")) return;
+  await ready;
+  ready = fetch(`/api/sessions/${sessionId}`, { method: "DELETE" }).then(() => newSession("Session deleted. New session."));
+});
+let ready = openSession();                                // a promise: resolved once this tab has its session
+$("expand").addEventListener("click", () => document.querySelectorAll("#turns details").forEach((d) => d.open = true));
+$("collapse").addEventListener("click", () => document.querySelectorAll("#turns details.card").forEach((d) => d.open = false));
+$("theme").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("theme", root.dataset.theme); } catch (e) {}
+});
+$("q").focus();
+</script>
+</body>
+</html>

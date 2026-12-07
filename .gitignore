@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# secrets: API keys live in .env, never in git
+.env
+.env.*
+!.env.example
+
+# Python environment (uv sync builds it)
+.venv/
+
+# book files (PDF/EPUB) are licensed; never commit them
+*.pdf
+*.epub
